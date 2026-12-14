@@ -18,7 +18,7 @@ def step(title: str, script: str) -> None:
 
 def main() -> None:
     step("1/3 jformat", "jformat/run.py")
-    step("2/3 jantlr: input.txt -> antlr_output/hello_world.gen.rs", "jantlr/run.py")
+    step("2/3 jantlr: input/<name>.dren -> antlr_output/<name>.gen.rs", "jantlr/run.py")
     step("3/3 scala_check: sha256", "scala_check/run.py")
     print("\n== all good")
 

@@ -21,13 +21,38 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     return null;
   }
 
+  /** print_line "..."_str -> println!("..."); print_line x -> println!("{}", x); */
   @Override
   public Void visitPrintLine(DianaRenataParser.PrintLineContext ctx) {
-    String token = ctx.STR().getText();
-    // "..."_str -> "..."
-    String literal = token.substring(0, token.length() - "_str".length());
-    out.append(INDENT).append("println!(").append(literal).append(");\n");
+    String args =
+        ctx.expr() instanceof DianaRenataParser.StrExprContext
+            ? rust(ctx.expr())
+            : "\"{}\", " + rust(ctx.expr());
+    out.append(INDENT).append("println!(").append(args).append(");\n");
     return null;
+  }
+
+  /** val x to 10_i32 -> let x = 10i32; */
+  @Override
+  public Void visitValDecl(DianaRenataParser.ValDeclContext ctx) {
+    out.append(INDENT)
+        .append("let ")
+        .append(ctx.ID().getText())
+        .append(" = ")
+        .append(rust(ctx.expr()))
+        .append(";\n");
+    return null;
+  }
+
+  private static String rust(DianaRenataParser.ExprContext expr) {
+    return switch (expr) {
+      // "..."_str -> "..."
+      case DianaRenataParser.StrExprContext s -> s.STR().getText().replaceFirst("_str$", "");
+      // 10_i32 -> 10i32
+      case DianaRenataParser.IntExprContext i -> i.INT().getText().replace("_", "");
+      case DianaRenataParser.IdExprContext id -> id.ID().getText();
+      default -> throw new IllegalStateException("unknown expression: " + expr.getText());
+    };
   }
 
   public String getOutput() {

@@ -10,7 +10,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 public class Main {
   public static void main(String[] args) throws Exception {
     if (args.length == 0) {
-      System.err.println("usage: Main <input.txt> [output.rs]");
+      System.err.println("usage: Main <input.dren> [output.rs]");
       System.exit(2);
     }
     String inPath = args[0];

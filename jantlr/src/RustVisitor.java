@@ -22,7 +22,11 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
       Map.of(
           "print_line", List.of("s"),
           "gfx_close_after", List.of("ms"),
-          "gfx_draw_rectangle", List.of("x", "y", "w", "h", "color"));
+          "gfx_draw_rectangle", List.of("x", "y", "w", "h", "color"),
+          "gfx_draw_circle", List.of("x", "y", "r", "color"),
+          "gfx_draw_ellipse", List.of("x", "y", "rx", "ry", "rotation", "color"),
+          "gfx_draw_rectangle_lines", List.of("x", "y", "w", "h", "thickness", "color"),
+          "gfx_draw_circle_lines", List.of("x", "y", "r", "thickness", "color"));
 
   /** Number types a value can be cast to with `as` (a value can also be cast to str) */
   private static final Set<String> NUMBER_TYPES =
@@ -142,7 +146,11 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     switch (name) {
       case "print_line" -> printLine(args.get(0).value);
       case "gfx_close_after" -> closeAfter(ctx, args.get(0).value);
-      case "gfx_draw_rectangle" -> drawRectangle(ctx, args);
+      case "gfx_draw_rectangle" -> drawShape(ctx, args, "draw_rectangle");
+      case "gfx_draw_circle" -> drawShape(ctx, args, "draw_circle");
+      case "gfx_draw_ellipse" -> drawShape(ctx, args, "draw_ellipse");
+      case "gfx_draw_rectangle_lines" -> drawShape(ctx, args, "draw_rectangle_lines");
+      case "gfx_draw_circle_lines" -> drawShape(ctx, args, "draw_circle_lines");
       default -> throw CompileError.at(ctx.name, "unknown function '" + name + "'");
     }
     return null;
@@ -227,24 +235,37 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
   }
 
   /**
-   * call gfx_draw_rectangle with x: 30d0_f32, y: 30d0_f32, w: 60d0_f32, h: 40d0_f32, color:
+   * A filled shape: f32 arguments, then a color, passed in order to macroquad::shapes::<shape>
+   *
+   * <p>call gfx_draw_rectangle with x: 30d0_f32, y: 30d0_f32, w: 60d0_f32, h: 40d0_f32, color:
    * "CBA6F7"_hex -> macroquad::shapes::draw_rectangle(30.0f32, ...,
    * macroquad::color::Color::from_hex(0xCBA6F7));
+   *
+   * <p>call gfx_draw_circle with x: 50d0_f32, y: 50d0_f32, r: 20d0_f32, color: "CBA6F7"_hex ->
+   * macroquad::shapes::draw_circle(50.0f32, 50.0f32, 20.0f32, ...); x and y are the centre
+   *
+   * <p>call gfx_draw_ellipse with x: 576d0_f32, y: 324d0_f32, rx: 6d98_f32, ry: 4d39_f32, rotation:
+   * 332d0_f32, color: "CDD6F4"_hex -> macroquad::shapes::draw_ellipse(...); x and y are the centre,
+   * rx and ry the half-widths, rotation is clockwise in degrees (332 = 28 anticlockwise, as the
+   * language has no minus sign)
+   *
+   * <p>gfx_draw_rectangle_lines and gfx_draw_circle_lines draw the outline only: the same arguments
+   * as gfx_draw_rectangle and gfx_draw_circle, plus a line thickness before the color
    */
-  private void drawRectangle(
-      DianaRenataParser.CallContext ctx, List<DianaRenataParser.ArgContext> args) {
+  private void drawShape(
+      DianaRenataParser.CallContext ctx, List<DianaRenataParser.ArgContext> args, String shape) {
     // Drawing outside gfx_render would happen once, before the frame loop clears the screen
     if (!insideHook(ctx, "gfx_render")) {
-      throw CompileError.at(ctx, "gfx_draw_rectangle is only allowed in gfx_render");
+      throw CompileError.at(ctx, ctx.name.getText() + " is only allowed in gfx_render");
     }
-    line("macroquad::shapes::draw_rectangle(");
+    line("macroquad::shapes::" + shape + "(");
     depth++;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < args.size() - 1; i++) {
       var value = args.get(i).value;
       requireType(value, args.get(i).name.getText(), "f32");
       line(rust(value) + ",");
     }
-    var color = args.get(4).value;
+    var color = args.get(args.size() - 1).value;
     if (!(color instanceof DianaRenataParser.HexExprContext h)) {
       throw CompileError.at(
           color, "color must be a hex colour like \"CBA6F7\"_hex, got '" + color.getText() + "'");

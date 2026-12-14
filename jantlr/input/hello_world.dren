@@ -1,4 +1,4 @@
 main
 di
-  print_line "Hello, world!"_str
+  print_line "hello_world"_str
 do main

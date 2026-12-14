@@ -11,16 +11,16 @@ fn window_conf() -> macroquad::window::Conf {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let start_time = macroquad::time::get_time();
+    let gfx_start_time = macroquad::time::get_time();
 
     loop {
         macroquad::window::clear_background(macroquad::color::DARKBLUE);
 
         if macroquad::input::is_key_down(macroquad::input::KeyCode::W) {
-            println!("(gfx_key_down)");
+            println!("gfx_key_down");
         }
 
-        if macroquad::time::get_time() - start_time >= 8.250 {
+        if macroquad::time::get_time() - gfx_start_time >= 8.250 {
             break;
         }
 

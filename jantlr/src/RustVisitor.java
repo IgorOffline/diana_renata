@@ -1,3 +1,9 @@
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 /** Emits Rust source from a DianaRenata parse tree */
 public class RustVisitor extends DianaRenataBaseVisitor<Void> {
 
@@ -8,30 +14,67 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
   private static final int GFX_HEIGHT = 648;
   private static final String GFX_BACKGROUND = "macroquad::color::DARKBLUE";
 
+  /** Functions with these names are not emitted: their bodies run every frame of gfx_main */
+  private static final Set<String> GFX_HOOKS = Set.of("gfx_key_down");
+
   private final StringBuilder out = new StringBuilder();
+  private final Map<String, DianaRenataParser.FunctionContext> hooks = new LinkedHashMap<>();
   private int depth = 0;
   private boolean inGfx = false;
+  private boolean hooksEmitted = false;
+  private boolean closeAfterSeen = false;
+
+  @Override
+  public Void visitFile(DianaRenataParser.FileContext ctx) {
+    // gfx_main is Rust's `main`, so it clashes with a plain `main`
+    Map<String, Integer> defined = new HashMap<>();
+    for (var fn : ctx.function()) {
+      String name = rustName(fn);
+      Integer first = defined.putIfAbsent(name, fn.start.getLine());
+      if (first != null) {
+        throw CompileError.at(fn, "function '" + name + "' already defined on line " + first);
+      }
+    }
+
+    for (var fn : ctx.function()) {
+      if (fn.header() instanceof DianaRenataParser.PlainHeaderContext h
+          && GFX_HOOKS.contains(h.name.getText())) {
+        expectEnd(fn, h.name.getText());
+        hooks.put(h.name.getText(), fn);
+      }
+    }
+    for (var fn : ctx.function()) {
+      if (!hooks.containsValue(fn)) {
+        visit(fn);
+      }
+    }
+    if (!hooks.isEmpty() && !hooksEmitted) {
+      throw CompileError.at(
+          hooks.values().iterator().next(),
+          String.join(", ", hooks.keySet()) + " needs a gfx_main with close_after to run in");
+    }
+    return null;
+  }
 
   /** `name di ... do name` -> fn name() { ... } */
   @Override
   public Void visitFunction(DianaRenataParser.FunctionContext ctx) {
-    String end = ctx.end.getText();
-
     switch (ctx.header()) {
       case DianaRenataParser.PlainHeaderContext h -> {
         String name = h.name.getText();
-        expectEnd(ctx, name, end);
+        expectEnd(ctx, name);
         line("fn " + name + "() {");
       }
       // `gfx_main as title di ... do main` -> macroquad window + async main
       case DianaRenataParser.GfxHeaderContext h -> {
-        expectEnd(ctx, "main", end);
+        expectEnd(ctx, "main");
         inGfx = true;
+        closeAfterSeen = false;
         windowConf(h.title.getText());
         line("#[macroquad::main(window_conf)]");
         line("async fn main() {");
       }
-      default -> throw new IllegalStateException("unknown header: " + ctx.header().getText());
+      default -> throw CompileError.at(ctx, "unknown header: " + ctx.header().getText());
     }
 
     block(ctx.statement());
@@ -58,13 +101,32 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     return null;
   }
 
-  /** close_after 1_250_ms with di ... do close_after -> frame loop that runs the body and exits */
+  /** if <cond> di ... do if -> if <cond> { ... } */
+  @Override
+  public Void visitIfStmt(DianaRenataParser.IfStmtContext ctx) {
+    line("if " + rust(ctx.cond()) + " {");
+    block(ctx.statement());
+    line("}");
+    return null;
+  }
+
+  /**
+   * close_after 1_250_ms [with di ... do close_after] -> frame loop that runs the gfx hooks every
+   * frame, then the body once the time is up, and exits
+   */
   @Override
   public Void visitCloseAfter(DianaRenataParser.CloseAfterContext ctx) {
-    if (!inGfx) {
-      throw new IllegalStateException(
-          String.format("line %d: close_after is only allowed in gfx_main", ctx.start.getLine()));
+    // It opens the frame loop, so it must sit directly in gfx_main, and only once
+    boolean topLevelOfGfxMain =
+        ctx.getParent().getParent() instanceof DianaRenataParser.FunctionContext fn
+            && fn.header() instanceof DianaRenataParser.GfxHeaderContext;
+    if (!topLevelOfGfxMain) {
+      throw CompileError.at(ctx, "close_after must be a top-level statement of gfx_main");
     }
+    if (closeAfterSeen) {
+      throw CompileError.at(ctx, "gfx_main can only have one close_after");
+    }
+    closeAfterSeen = true;
     long millis = intValue(ctx.millis.getText());
 
     line("let gfx_start_time = macroquad::time::get_time();");
@@ -73,6 +135,11 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     depth++;
     line("macroquad::window::clear_background(" + GFX_BACKGROUND + ");");
     blank();
+    for (var hook : hooks.values()) {
+      hook.statement().forEach(this::visit);
+      blank();
+    }
+    hooksEmitted = true;
     line("if macroquad::time::get_time() - gfx_start_time >= " + seconds(millis) + " {");
     block(ctx.statement());
     depth++;
@@ -104,7 +171,7 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     blank();
   }
 
-  private void block(java.util.List<DianaRenataParser.StatementContext> statements) {
+  private void block(List<DianaRenataParser.StatementContext> statements) {
     depth++;
     statements.forEach(this::visit);
     depth--;
@@ -118,12 +185,54 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     out.append('\n');
   }
 
-  private static void expectEnd(DianaRenataParser.FunctionContext ctx, String name, String end) {
-    if (!name.equals(end)) {
-      throw new IllegalStateException(
-          String.format(
-              "line %d: function '%s' closed with 'do %s'", ctx.end.getLine(), name, end));
+  private void requireGfx(org.antlr.v4.runtime.ParserRuleContext ctx, String what) {
+    if (!inGfx) {
+      throw CompileError.at(ctx, what + " is only allowed in gfx_main or a gfx hook");
     }
+  }
+
+  /** `do <name>` must repeat the function's name (`main` for gfx_main) */
+  private static void expectEnd(DianaRenataParser.FunctionContext ctx, String name) {
+    if (!name.equals(ctx.end.getText())) {
+      throw CompileError.at(
+          ctx.end,
+          "function '"
+              + name
+              + "' must be closed with 'do "
+              + name
+              + "', not 'do "
+              + ctx.end.getText()
+              + "'");
+    }
+  }
+
+  private static String rustName(DianaRenataParser.FunctionContext fn) {
+    return fn.header() instanceof DianaRenataParser.PlainHeaderContext h
+        ? h.name.getText()
+        : "main";
+  }
+
+  private String rust(DianaRenataParser.CondContext cond) {
+    return switch (cond) {
+      // gfx_key eq key_w -> macroquad::input::is_key_down(macroquad::input::KeyCode::W)
+      case DianaRenataParser.KeyDownCondContext k -> {
+        requireGfx(k, "gfx_key");
+        yield "macroquad::input::is_key_down(macroquad::input::KeyCode::" + keyCode(k.key) + ")";
+      }
+      default -> throw CompileError.at(cond, "unknown condition: " + cond.getText());
+    };
+  }
+
+  /** key_w -> W, key_space -> Space */
+  private static String keyCode(org.antlr.v4.runtime.Token key) {
+    String text = key.getText();
+    if (!text.startsWith("key_") || text.length() == "key_".length()) {
+      throw CompileError.at(key, "expected a key like key_w, got '" + text + "'");
+    }
+    String name = text.substring("key_".length());
+    return name.length() == 1
+        ? name.toUpperCase()
+        : Character.toUpperCase(name.charAt(0)) + name.substring(1);
   }
 
   private static String rust(DianaRenataParser.ExprContext expr) {
@@ -133,7 +242,7 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
       // 10_i32 -> 10i32, 1_250_u32 -> 1250u32
       case DianaRenataParser.IntExprContext i -> i.INT().getText().replace("_", "");
       case DianaRenataParser.IdExprContext id -> id.ID().getText();
-      default -> throw new IllegalStateException("unknown expression: " + expr.getText());
+      default -> throw CompileError.at(expr, "unknown expression: " + expr.getText());
     };
   }
 

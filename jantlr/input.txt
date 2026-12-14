@@ -1,1 +1,4 @@
-10 20 30
+main
+di
+  print_line "Hello, world!"_str
+do main

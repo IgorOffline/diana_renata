@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Build the grammar and turn an input file into Rust (.gen.rs)"""
+
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True  # keep __pycache__ out of the repo
+sys.path.insert(0, str(HERE.parent))
+from devtools import ROOT, classpath, clean, files, jdk_tool, run  # noqa: E402
+
+ANTLR = HERE / "lib" / "antlr-4.13.2-complete.jar"
+BUILD = HERE / "build"
+GEN = BUILD / "gen"
+CLASSES = BUILD / "classes"
+
+
+def main() -> None:
+    # Resolve user paths against the caller's working directory.
+    src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "input.txt"
+    out = (Path(sys.argv[2]).resolve() if len(sys.argv) > 2
+           else ROOT / "antlr_output" / "hello_world.gen.rs")
+
+    java, javac = jdk_tool("java"), jdk_tool("javac")
+    clean(BUILD, "gen", "classes")
+
+    run(java, "-jar", ANTLR, "-visitor", "-no-listener", "-Xexact-output-dir",
+        "-o", GEN, HERE / "g4" / "DianaRenata.g4")
+    run(javac, "-cp", ANTLR, "-d", CLASSES, *files(GEN, "*.java"), *files(HERE / "src", "*.java"))
+    run(java, "-cp", classpath(ANTLR, CLASSES), "Main", src, out)
+
+
+if __name__ == "__main__":
+    main()

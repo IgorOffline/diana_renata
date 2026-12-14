@@ -1,24 +1,32 @@
-import java.util.stream.Collectors;
-
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.antlr.v4.runtime.BailErrorStrategy;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.tree.ParseTree;
 
 public class Main {
-    public static void main(String[] args) throws Exception {
-        String path = args.length > 0 ? args[0] : "input.txt";
+  public static void main(String[] args) throws Exception {
+    String inPath = args.length > 0 ? args[0] : "input.txt";
+    String outPath = args.length > 1 ? args[1] : null;
 
-        CharStream input = CharStreams.fromFileName(path);
-        DianaRenataLexer lexer = new DianaRenataLexer(input);
-        DianaRenataParser parser = new DianaRenataParser(new CommonTokenStream(lexer));
-        ParseTree tree = parser.file();
+    CharStream input = CharStreams.fromFileName(inPath);
+    DianaRenataLexer lexer = new DianaRenataLexer(input);
+    DianaRenataParser parser = new DianaRenataParser(new CommonTokenStream(lexer));
+    parser.setErrorHandler(new BailErrorStrategy());
+    ParseTree tree = parser.file();
 
-        MultiplyVisitor visitor = new MultiplyVisitor(10);
-        visitor.visit(tree);
+    RustVisitor visitor = new RustVisitor();
+    visitor.visit(tree);
+    String rust = visitor.getOutput();
 
-        System.out.println(visitor.getResults().stream()
-                .map(String::valueOf)
-                .collect(Collectors.joining(" ")));
+    if (outPath == null) {
+      System.out.print(rust);
+    } else {
+      Files.writeString(Path.of(outPath), rust, StandardCharsets.UTF_8);
+      System.out.println("wrote " + outPath);
     }
+  }
 }

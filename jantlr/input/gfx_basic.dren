@@ -1,0 +1,9 @@
+gfx_main as gfx_basic
+di
+  val number to 10_i32
+  close_after 1_250_u32
+    with
+    di
+      print_line number
+    do close_after
+do main

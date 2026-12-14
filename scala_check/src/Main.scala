@@ -3,10 +3,10 @@ import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 
 /** For every `<name>.sha256`, checks each `<name>.<ext>` file next to it
-  * (e.g. `hello_world.rs` and `hello_world.gen.rs`) against that hash.
+  * (e.g. `hello_world.rs` and `hello_world.gen.rs`) against that hash
   *
   * Usage: Main [dir]   (default: ../antlr_output)
-  * Exit code 0 when every file matches, 1 otherwise.
+  * Exit code 0 when every file matches, 1 otherwise
   */
 @main def Main(args: String*): Unit =
   val dir = Paths.get(args.headOption.getOrElse("../antlr_output"))
@@ -23,12 +23,12 @@ import scala.jdk.CollectionConverters.*
   println(s"\n${rows.size - failed}/${rows.size} OK")
   sys.exit(if failed == 0 then 0 else 1)
 
-/** One output line: status, file name, details (hash or reason). */
+/** One output line: status, file name, details (hash or reason) */
 case class Row(status: String, file: String, detail: String)
 
 val Gap = " " * 4
 
-/** Prints rows as columns, each padded to its widest cell plus a 4-space gap. */
+/** Prints rows as columns, each padded to its widest cell plus a 4-space gap */
 def printTable(rows: List[Row]): Unit =
   val statusWidth = rows.map(_.status.length).max
   val fileWidth = rows.map(_.file.length).max
@@ -43,7 +43,7 @@ def list(dir: Path): List[Path] =
 
 def checkAll(shaFile: Path): List[Row] =
   val name = shaFile.getFileName.toString.stripSuffix(".sha256")
-  // Accept both a bare hash and `sha256sum` output ("<hash>  <file>").
+  // Accept both a bare hash and `sha256sum` output ("<hash>  <file>")
   val expected = Files.readString(shaFile).trim.split("\\s+").head.toLowerCase
 
   val targets = list(shaFile.getParent).filter { p =>

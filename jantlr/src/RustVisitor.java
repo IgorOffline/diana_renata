@@ -1,4 +1,4 @@
-/** Emits Rust source from a DianaRenata parse tree. */
+/** Emits Rust source from a DianaRenata parse tree */
 public class RustVisitor extends DianaRenataBaseVisitor<Void> {
 
   private static final String INDENT = "    ";

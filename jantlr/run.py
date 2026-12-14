@@ -16,7 +16,7 @@ CLASSES = BUILD / "classes"
 
 
 def main() -> None:
-    # Resolve user paths against the caller's working directory.
+    # Resolve user paths against the caller's working directory
     src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "input.txt"
     out = (Path(sys.argv[2]).resolve() if len(sys.argv) > 2
            else ROOT / "antlr_output" / "hello_world.gen.rs")

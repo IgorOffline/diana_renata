@@ -1,5 +1,0 @@
-main
-di
-  val number to 10_i32
-  print_line number
-do main

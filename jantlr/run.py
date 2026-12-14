@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the grammar and turn input files into Rust (.gen.rs)"""
+"""Build the grammar and turn dren/<name>.dren files into Rust (.gen.rs)"""
 
 import sys
 from pathlib import Path
@@ -22,7 +22,7 @@ def main() -> None:
         out = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else gen_rs(src)
         jobs = [(src, out)]
     else:
-        jobs = [(Path(src), gen_rs(Path(src))) for src in files(HERE / "input", "*.dren")]
+        jobs = [(Path(src), gen_rs(Path(src))) for src in files(HERE / "dren", "*.dren")]
 
     java, javac = jdk_tool("java"), jdk_tool("javac")
     clean(BUILD, "gen", "classes")

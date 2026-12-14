@@ -45,14 +45,23 @@ public class CompileError extends RuntimeException {
       };
 
   private static final String ALLOWED = "only lowercase a-z, digits 0-9 and '_' are allowed";
+  private static final String ALLOWED_CODE =
+      "only lowercase a-z, digits 0-9 and '_' are allowed, plus ':' and ',' in call arguments";
 
   /** Explains which character the lexer could not use, pointing at that exact character */
   private static CompileError lexerError(Lexer lexer, int line, int col) {
     CharStream in = lexer.getInputStream();
     int start = lexer._tokenStartCharIndex;
+    if (charAt(in, start).matches("[0-9]")) {
+      return new CompileError(
+          line,
+          col,
+          "a number needs a type suffix, like 10_i32, 1_250_u32 or 30d0_f32 (d is the decimal"
+              + " point)");
+    }
     if (!charAt(in, start).equals("\"")) {
       return new CompileError(
-          line, col, "character " + show(charAt(in, start)) + " is not allowed: " + ALLOWED);
+          line, col, "character " + show(charAt(in, start)) + " is not allowed: " + ALLOWED_CODE);
     }
 
     // A string: find the first character that breaks "[a-z0-9_]*"_str (strings are one line)

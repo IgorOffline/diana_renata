@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the grammar and turn an input file into Rust (.gen.rs)"""
+"""Build the grammar and turn input files into Rust (.gen.rs)"""
 
 import sys
 from pathlib import Path
@@ -17,9 +17,12 @@ CLASSES = BUILD / "classes"
 
 def main() -> None:
     # Resolve user paths against the caller's working directory
-    src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "input.txt"
-    out = (Path(sys.argv[2]).resolve() if len(sys.argv) > 2
-           else ROOT / "antlr_output" / "hello_world.gen.rs")
+    if len(sys.argv) > 1:
+        src = Path(sys.argv[1]).resolve()
+        out = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else gen_rs(src)
+        jobs = [(src, out)]
+    else:
+        jobs = [(Path(src), gen_rs(Path(src))) for src in files(HERE / "input", "*.txt")]
 
     java, javac = jdk_tool("java"), jdk_tool("javac")
     clean(BUILD, "gen", "classes")
@@ -27,7 +30,12 @@ def main() -> None:
     run(java, "-jar", ANTLR, "-visitor", "-no-listener", "-Xexact-output-dir",
         "-o", GEN, HERE / "g4" / "DianaRenata.g4")
     run(javac, "-cp", ANTLR, "-d", CLASSES, *files(GEN, "*.java"), *files(HERE / "src", "*.java"))
-    run(java, "-cp", classpath(ANTLR, CLASSES), "Main", src, out)
+    for src, out in jobs:
+        run(java, "-cp", classpath(ANTLR, CLASSES), "Main", src, out)
+
+
+def gen_rs(src: Path) -> Path:
+    return ROOT / "antlr_output" / f"{src.stem}.gen.rs"
 
 
 if __name__ == "__main__":

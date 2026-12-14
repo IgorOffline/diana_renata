@@ -9,7 +9,11 @@ import org.antlr.v4.runtime.tree.ParseTree;
 
 public class Main {
   public static void main(String[] args) throws Exception {
-    String inPath = args.length > 0 ? args[0] : "input.txt";
+    if (args.length == 0) {
+      System.err.println("usage: Main <input.txt> [output.rs]");
+      System.exit(2);
+    }
+    String inPath = args[0];
     String outPath = args.length > 1 ? args[1] : null;
 
     CharStream input = CharStreams.fromFileName(inPath);

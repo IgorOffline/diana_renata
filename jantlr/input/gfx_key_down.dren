@@ -1,0 +1,12 @@
+gfx_key_down
+di
+  if gfx_key eq key_w
+  di
+    print_line "gfx_key_down"_str
+  do if
+do gfx_key_down
+
+gfx_main as gfx_key_down
+di
+  close_after 8_250_ms
+do main

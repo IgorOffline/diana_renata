@@ -19,14 +19,16 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
 
   /** Built-in functions and their named arguments, in the order they must be given */
   private static final Map<String, List<String>> BUILTINS =
-      Map.of(
-          "print_line", List.of("s"),
-          "gfx_close_after", List.of("ms"),
-          "gfx_draw_rectangle", List.of("x", "y", "w", "h", "color"),
-          "gfx_draw_circle", List.of("x", "y", "r", "color"),
-          "gfx_draw_ellipse", List.of("x", "y", "rx", "ry", "rotation", "color"),
-          "gfx_draw_rectangle_lines", List.of("x", "y", "w", "h", "thickness", "color"),
-          "gfx_draw_circle_lines", List.of("x", "y", "r", "thickness", "color"));
+      Map.ofEntries(
+          Map.entry("print_line", List.of("s")),
+          Map.entry("gfx_close_after", List.of("ms")),
+          Map.entry("gfx_draw_rectangle", List.of("x", "y", "w", "h", "color")),
+          Map.entry("gfx_draw_circle", List.of("x", "y", "r", "color")),
+          Map.entry("gfx_draw_ellipse", List.of("x", "y", "rx", "ry", "rotation", "color")),
+          Map.entry("gfx_draw_rectangle_lines", List.of("x", "y", "w", "h", "thickness", "color")),
+          Map.entry("gfx_draw_circle_lines", List.of("x", "y", "r", "thickness", "color")),
+          Map.entry("gfx_draw_triangle", List.of("x1", "y1", "x2", "y2", "x3", "y3", "color")),
+          Map.entry("gfx_draw_line", List.of("x1", "y1", "x2", "y2", "thickness", "color")));
 
   /** Number types a value can be cast to with `as` (a value can also be cast to str) */
   private static final Set<String> NUMBER_TYPES =
@@ -151,6 +153,8 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
       case "gfx_draw_ellipse" -> drawShape(ctx, args, "draw_ellipse");
       case "gfx_draw_rectangle_lines" -> drawShape(ctx, args, "draw_rectangle_lines");
       case "gfx_draw_circle_lines" -> drawShape(ctx, args, "draw_circle_lines");
+      case "gfx_draw_triangle" -> drawShape(ctx, args, "draw_triangle");
+      case "gfx_draw_line" -> drawShape(ctx, args, "draw_line");
       default -> throw CompileError.at(ctx.name, "unknown function '" + name + "'");
     }
     return null;
@@ -251,6 +255,13 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
    *
    * <p>gfx_draw_rectangle_lines and gfx_draw_circle_lines draw the outline only: the same arguments
    * as gfx_draw_rectangle and gfx_draw_circle, plus a line thickness before the color
+   *
+   * <p>call gfx_draw_triangle with x1: ..., y1: ..., x2: ..., y2: ..., x3: ..., y3: ..., color: ...
+   * -> macroquad::shapes::draw_triangle(Vec2::new(x1, y1), ...); macroquad takes the corners as
+   * points, so each x/y pair becomes one macroquad::math::Vec2
+   *
+   * <p>call gfx_draw_line with x1: ..., y1: ..., x2: ..., y2: ..., thickness: ..., color: ... ->
+   * macroquad::shapes::draw_line(...), a straight line between two points
    */
   private void drawShape(
       DianaRenataParser.CallContext ctx, List<DianaRenataParser.ArgContext> args, String shape) {
@@ -260,10 +271,16 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     }
     line("macroquad::shapes::" + shape + "(");
     depth++;
+    boolean points = shape.equals("draw_triangle");
     for (int i = 0; i < args.size() - 1; i++) {
       var value = args.get(i).value;
       requireType(value, args.get(i).name.getText(), "f32");
-      line(rust(value) + ",");
+      if (!points) {
+        line(rust(value) + ",");
+      } else if (i % 2 == 1) {
+        var x = args.get(i - 1).value;
+        line("macroquad::math::Vec2::new(" + rust(x) + ", " + rust(value) + "),");
+      }
     }
     var color = args.get(args.size() - 1).value;
     if (!(color instanceof DianaRenataParser.HexExprContext h)) {

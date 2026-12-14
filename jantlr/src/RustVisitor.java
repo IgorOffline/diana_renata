@@ -15,7 +15,20 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
   private static final String GFX_BACKGROUND = "macroquad::color::DARKBLUE";
 
   /** Functions with these names are not emitted: their bodies run every frame of gfx_main */
-  private static final Set<String> GFX_HOOKS = Set.of("gfx_key_down");
+  private static final Set<String> GFX_HOOKS = Set.of("gfx_key_down", "gfx_render");
+
+  /** Built-in functions and their named arguments, in the order they must be given */
+  private static final Map<String, List<String>> BUILTINS =
+      Map.of(
+          "print_line", List.of("s"),
+          "gfx_close_after", List.of("ms"),
+          "gfx_draw_rectangle", List.of("x", "y", "w", "h", "color"));
+
+  /** Number types a value can be cast to with `as` (a value can also be cast to str) */
+  private static final Set<String> NUMBER_TYPES =
+      Set.of(
+          "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
+          "f32", "f64");
 
   private final StringBuilder out = new StringBuilder();
   private final Map<String, DianaRenataParser.FunctionContext> hooks = new LinkedHashMap<>();
@@ -23,6 +36,9 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
   private boolean inGfx = false;
   private boolean hooksEmitted = false;
   private boolean closeAfterSeen = false;
+
+  /** Type of every `val` declared so far in the current function: str, i32, f32, color, ... */
+  private final Map<String, String> vals = new HashMap<>();
 
   @Override
   public Void visitFile(DianaRenataParser.FileContext ctx) {
@@ -51,7 +67,7 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     if (!hooks.isEmpty() && !hooksEmitted) {
       throw CompileError.at(
           hooks.values().iterator().next(),
-          String.join(", ", hooks.keySet()) + " needs a gfx_main with close_after to run in");
+          String.join(", ", hooks.keySet()) + " needs a gfx_main with gfx_close_after to run in");
     }
     return null;
   }
@@ -59,6 +75,7 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
   /** `name di ... do name` -> fn name() { ... } */
   @Override
   public Void visitFunction(DianaRenataParser.FunctionContext ctx) {
+    vals.clear();
     switch (ctx.header()) {
       case DianaRenataParser.PlainHeaderContext h -> {
         String name = h.name.getText();
@@ -83,20 +100,73 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     return null;
   }
 
-  /** print_line "..."_str -> println!("..."); print_line x -> println!("{}", x); */
+  /**
+   * call <function> [with name: value, ...] [with di ... do <function>]: checks the arguments
+   * against the function's parameters, then emits the built-in
+   */
   @Override
-  public Void visitPrintLine(DianaRenataParser.PrintLineContext ctx) {
-    String args =
-        ctx.expr() instanceof DianaRenataParser.StrExprContext
-            ? rust(ctx.expr())
-            : "\"{}\", " + rust(ctx.expr());
-    line("println!(" + args + ");");
+  public Void visitCall(DianaRenataParser.CallContext ctx) {
+    String name = ctx.name.getText();
+    List<String> params = BUILTINS.get(name);
+    if (params == null) {
+      throw CompileError.at(ctx.name, "unknown function '" + name + "'");
+    }
+    List<DianaRenataParser.ArgContext> args = ctx.args() == null ? List.of() : ctx.args().arg();
+    for (int i = 0; i < Math.max(args.size(), params.size()); i++) {
+      if (i >= args.size()) {
+        throw CompileError.at(ctx, name + " is missing argument '" + params.get(i) + "'");
+      }
+      String given = args.get(i).name.getText();
+      if (i >= params.size() || !given.equals(params.get(i))) {
+        throw CompileError.at(
+            args.get(i), name + " expects " + String.join(", ", params) + ", got '" + given + "'");
+      }
+    }
+
+    boolean hasBody = ctx.DI() != null;
+    if (hasBody && !name.equals("gfx_close_after")) {
+      throw CompileError.at(ctx.DI().getSymbol(), name + " does not take a 'with di' body");
+    }
+    if (hasBody && !name.equals(ctx.end.getText())) {
+      throw CompileError.at(
+          ctx.end,
+          "body of "
+              + name
+              + " must be closed with 'do "
+              + name
+              + "', not 'do "
+              + ctx.end.getText()
+              + "'");
+    }
+
+    switch (name) {
+      case "print_line" -> printLine(args.get(0).value);
+      case "gfx_close_after" -> closeAfter(ctx, args.get(0).value);
+      case "gfx_draw_rectangle" -> drawRectangle(ctx, args);
+      default -> throw CompileError.at(ctx.name, "unknown function '" + name + "'");
+    }
     return null;
+  }
+
+  /**
+   * call print_line with s: "..."_str -> println!("..."); with s: x as str -> println!("{}", x)
+   * (the cast to str is folded into the format string); with s: x -> println!("{}", x)
+   */
+  private void printLine(DianaRenataParser.ExprContext s) {
+    requireType(s, "s", "str");
+    if (s instanceof DianaRenataParser.StrExprContext) {
+      line("println!(" + rust(s) + ");");
+    } else if (s instanceof DianaRenataParser.CastExprContext c) {
+      line("println!(\"{}\", " + rust(c.expr()) + ");");
+    } else {
+      line("println!(\"{}\", " + rust(s) + ");");
+    }
   }
 
   /** val x to 10_i32 -> let x = 10i32; */
   @Override
   public Void visitValDecl(DianaRenataParser.ValDeclContext ctx) {
+    vals.put(ctx.ID().getText(), type(ctx.expr()));
     line("let " + ctx.ID().getText() + " = " + rust(ctx.expr()) + ";");
     return null;
   }
@@ -111,23 +181,27 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
   }
 
   /**
-   * close_after 1_250_ms [with di ... do close_after] -> frame loop that runs the gfx hooks every
-   * frame, then the body once the time is up, and exits
+   * call gfx_close_after with ms: 1_250_u32 [with di ... do gfx_close_after] -> frame loop that
+   * runs the gfx hooks every frame, then the body once the time is up, and exits
    */
-  @Override
-  public Void visitCloseAfter(DianaRenataParser.CloseAfterContext ctx) {
+  private void closeAfter(DianaRenataParser.CallContext ctx, DianaRenataParser.ExprContext ms) {
     // It opens the frame loop, so it must sit directly in gfx_main, and only once
     boolean topLevelOfGfxMain =
         ctx.getParent().getParent() instanceof DianaRenataParser.FunctionContext fn
             && fn.header() instanceof DianaRenataParser.GfxHeaderContext;
     if (!topLevelOfGfxMain) {
-      throw CompileError.at(ctx, "close_after must be a top-level statement of gfx_main");
+      throw CompileError.at(ctx, "gfx_close_after must be a top-level statement of gfx_main");
     }
     if (closeAfterSeen) {
-      throw CompileError.at(ctx, "gfx_main can only have one close_after");
+      throw CompileError.at(ctx, "gfx_main can only have one gfx_close_after");
     }
     closeAfterSeen = true;
-    long millis = intValue(ctx.millis.getText());
+    if (!(ms instanceof DianaRenataParser.IntExprContext i)
+        || !i.INT().getText().endsWith("_u32")) {
+      throw CompileError.at(
+          ms, "ms must be a u32 literal like 1_250_u32, got '" + ms.getText() + "'");
+    }
+    long millis = intValue(i.INT().getText());
 
     line("let gfx_start_time = macroquad::time::get_time();");
     blank();
@@ -150,7 +224,51 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
     line("macroquad::window::next_frame().await;");
     depth--;
     line("}");
-    return null;
+  }
+
+  /**
+   * call gfx_draw_rectangle with x: 30d0_f32, y: 30d0_f32, w: 60d0_f32, h: 40d0_f32, color:
+   * "CBA6F7"_hex -> macroquad::shapes::draw_rectangle(30.0f32, ...,
+   * macroquad::color::Color::from_hex(0xCBA6F7));
+   */
+  private void drawRectangle(
+      DianaRenataParser.CallContext ctx, List<DianaRenataParser.ArgContext> args) {
+    // Drawing outside gfx_render would happen once, before the frame loop clears the screen
+    if (!insideHook(ctx, "gfx_render")) {
+      throw CompileError.at(ctx, "gfx_draw_rectangle is only allowed in gfx_render");
+    }
+    line("macroquad::shapes::draw_rectangle(");
+    depth++;
+    for (int i = 0; i < 4; i++) {
+      var value = args.get(i).value;
+      requireType(value, args.get(i).name.getText(), "f32");
+      line(rust(value) + ",");
+    }
+    var color = args.get(4).value;
+    if (!(color instanceof DianaRenataParser.HexExprContext h)) {
+      throw CompileError.at(
+          color, "color must be a hex colour like \"CBA6F7\"_hex, got '" + color.getText() + "'");
+    }
+    line("macroquad::color::Color::from_hex(" + hexValue(h) + "),");
+    depth--;
+    line(");");
+  }
+
+  /** True when ctx sits (at any depth) in the body of the gfx hook with this name */
+  private static boolean insideHook(org.antlr.v4.runtime.ParserRuleContext ctx, String hook) {
+    for (var p = ctx.getParent(); p != null; p = p.getParent()) {
+      if (p instanceof DianaRenataParser.FunctionContext fn) {
+        return fn.header() instanceof DianaRenataParser.PlainHeaderContext h
+            && h.name.getText().equals(hook);
+      }
+    }
+    return false;
+  }
+
+  /** "CBA6F7"_hex -> 0xCBA6F7 */
+  private static String hexValue(DianaRenataParser.HexExprContext h) {
+    String text = h.HEX().getText();
+    return "0x" + text.substring(1, text.indexOf('"', 1));
   }
 
   private void windowConf(String title) {
@@ -235,18 +353,93 @@ public class RustVisitor extends DianaRenataBaseVisitor<Void> {
         : Character.toUpperCase(name.charAt(0)) + name.substring(1);
   }
 
-  private static String rust(DianaRenataParser.ExprContext expr) {
+  private String rust(DianaRenataParser.ExprContext expr) {
     return switch (expr) {
       // "..."_str -> "..."
       case DianaRenataParser.StrExprContext s -> s.STR().getText().replaceFirst("_str$", "");
       // 10_i32 -> 10i32, 1_250_u32 -> 1250u32
       case DianaRenataParser.IntExprContext i -> i.INT().getText().replace("_", "");
+      // 30d0_f32 -> 30.0f32, 1_062d5_f64 -> 1062.5f64
+      case DianaRenataParser.FloatExprContext f ->
+          f.FLT().getText().replace("_", "").replace('d', '.');
+      case DianaRenataParser.HexExprContext h ->
+          throw CompileError.at(h, "a hex colour can only be a color argument");
       case DianaRenataParser.IdExprContext id -> id.ID().getText();
+      // x as str -> x.to_string(); x as f32 -> x as f32
+      case DianaRenataParser.CastExprContext c -> {
+        String target = type(c);
+        String inner = rust(c.expr());
+        if (!(c.expr() instanceof DianaRenataParser.IdExprContext)) {
+          inner = "(" + inner + ")";
+        }
+        yield target.equals("str") ? inner + ".to_string()" : inner + " as " + target;
+      }
       default -> throw CompileError.at(expr, "unknown expression: " + expr.getText());
     };
   }
 
-  /** 1_250_ms -> 1250 (drops the suffix and digit separators) */
+  /** The type of a value: str, color, or a number type like i32 or f32 */
+  private String type(DianaRenataParser.ExprContext expr) {
+    return switch (expr) {
+      case DianaRenataParser.StrExprContext s -> "str";
+      case DianaRenataParser.IntExprContext i -> suffix(i.INT().getText());
+      case DianaRenataParser.FloatExprContext f -> suffix(f.FLT().getText());
+      case DianaRenataParser.HexExprContext h -> "color";
+      case DianaRenataParser.IdExprContext id -> {
+        String t = vals.get(id.ID().getText());
+        if (t == null) {
+          throw CompileError.at(id, "unknown value '" + id.ID().getText() + "'");
+        }
+        yield t;
+      }
+      case DianaRenataParser.CastExprContext c -> {
+        String from = type(c.expr());
+        String to = c.type.getText();
+        boolean toNumber = NUMBER_TYPES.contains(to);
+        if (!to.equals("str") && !toNumber) {
+          throw CompileError.at(
+              c.type, "cannot cast to '" + to + "', expected str or a number type like i32");
+        }
+        if (toNumber && !NUMBER_TYPES.contains(from)) {
+          throw CompileError.at(c, "cannot cast " + from + " to " + to);
+        }
+        if (from.equals("color")) {
+          throw CompileError.at(c, "cannot cast color to " + to);
+        }
+        yield to;
+      }
+      default -> throw CompileError.at(expr, "unknown expression: " + expr.getText());
+    };
+  }
+
+  /** 10_i32 -> i32, 30d0_f32 -> f32 */
+  private static String suffix(String literal) {
+    return literal.substring(literal.lastIndexOf('_') + 1);
+  }
+
+  /** Fails unless the value has the expected type, suggesting `as` when a cast would fix it */
+  private void requireType(DianaRenataParser.ExprContext value, String arg, String expected) {
+    String actual = type(value);
+    if (!actual.equals(expected)) {
+      boolean castable =
+          !actual.equals("color")
+              && (expected.equals("str")
+                  || (NUMBER_TYPES.contains(actual) && NUMBER_TYPES.contains(expected)));
+      throw CompileError.at(
+          value,
+          arg
+              + " must be "
+              + expected
+              + ", got "
+              + actual
+              + " '"
+              + value.getText()
+              + "'"
+              + (castable ? " (cast it with 'as " + expected + "')" : ""));
+    }
+  }
+
+  /** 1_250_u32 -> 1250 (drops the suffix and digit separators) */
   private static long intValue(String literal) {
     return Long.parseLong(literal.substring(0, literal.lastIndexOf('_')).replace("_", ""));
   }

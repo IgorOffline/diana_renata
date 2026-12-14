@@ -1,4 +1,0 @@
-main
-di
-  print_line "hello_world"_str
-do main

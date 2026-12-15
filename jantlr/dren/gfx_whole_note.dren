@@ -1,0 +1,10 @@
+gfx_render
+di
+  call gfx_draw_ellipse with x: 576d0_f32, y: 324d0_f32, rx: 8d6_f32, ry: 4d6_f32, rotation: 0d0_f32, color: "CDD6F4"_hex
+  call gfx_draw_ellipse with x: 576d0_f32, y: 324d0_f32, rx: 3d6_f32, ry: 2d5_f32, rotation: 50d0_f32, color: "0052AB"_hex
+do gfx_render
+
+gfx_main as gfx_whole_note
+di
+  call gfx_close_after with ms: 6_250_u32
+do main

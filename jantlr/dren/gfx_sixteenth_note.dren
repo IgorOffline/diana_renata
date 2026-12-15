@@ -1,0 +1,23 @@
+gfx_render
+di
+  call gfx_draw_ellipse with x: 576d0_f32, y: 324d0_f32, rx: 6d98_f32, ry: 4d39_f32, rotation: 332d0_f32, color: "CDD6F4"_hex
+  call gfx_draw_rectangle with x: 581d28_f32, y: 284d51_f32, w: 1d22_f32, h: 37d61_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 581d28_f32, y1: 284d51_f32, x2: 585d5_f32, y2: 288d01_f32, x3: 585d5_f32, y3: 293d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 581d28_f32, y1: 284d51_f32, x2: 585d5_f32, y2: 293d01_f32, x3: 581d28_f32, y3: 290d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 585d5_f32, y1: 288d01_f32, x2: 589d78_f32, y2: 292d01_f32, x3: 589d28_f32, y3: 296d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 585d5_f32, y1: 288d01_f32, x2: 589d28_f32, y2: 296d01_f32, x3: 585d5_f32, y3: 293d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 589d78_f32, y1: 292d01_f32, x2: 592d48_f32, y2: 299d51_f32, x3: 589d28_f32, y3: 296d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 581d28_f32, y1: 293d51_f32, x2: 585d5_f32, y2: 297d01_f32, x3: 585d5_f32, y3: 302d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 581d28_f32, y1: 293d51_f32, x2: 585d5_f32, y2: 302d01_f32, x3: 581d28_f32, y3: 299d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 585d5_f32, y1: 297d01_f32, x2: 589d78_f32, y2: 301d51_f32, x3: 589d28_f32, y3: 305d51_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 585d5_f32, y1: 297d01_f32, x2: 589d28_f32, y2: 305d51_f32, x3: 585d5_f32, y3: 302d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 589d78_f32, y1: 301d51_f32, x2: 592d48_f32, y2: 307d01_f32, x3: 591d18_f32, y3: 310d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 589d78_f32, y1: 301d51_f32, x2: 591d18_f32, y2: 310d01_f32, x3: 589d28_f32, y3: 305d51_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 592d48_f32, y1: 307d01_f32, x2: 592d98_f32, y2: 313d01_f32, x3: 590d48_f32, y3: 319d01_f32, color: "CDD6F4"_hex
+  call gfx_draw_triangle with x1: 592d48_f32, y1: 307d01_f32, x2: 590d48_f32, y2: 319d01_f32, x3: 591d18_f32, y3: 310d01_f32, color: "CDD6F4"_hex
+do gfx_render
+
+gfx_main as gfx_sixteenth_note
+di
+  call gfx_close_after with ms: 6_250_u32
+do main

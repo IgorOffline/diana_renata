@@ -1,0 +1,13 @@
+gfx_render
+di
+  call gfx_draw_ellipse with x: 564d0_f32, y: 324d0_f32, rx: 6d98_f32, ry: 4d39_f32, rotation: 332d0_f32, color: "CDD6F4"_hex
+  call gfx_draw_rectangle with x: 569d28_f32, y: 290d51_f32, w: 1d22_f32, h: 31d61_f32, color: "CDD6F4"_hex
+  call gfx_draw_ellipse with x: 588d0_f32, y: 324d0_f32, rx: 6d98_f32, ry: 4d39_f32, rotation: 332d0_f32, color: "CDD6F4"_hex
+  call gfx_draw_rectangle with x: 593d28_f32, y: 290d51_f32, w: 1d22_f32, h: 31d61_f32, color: "CDD6F4"_hex
+  call gfx_draw_rectangle with x: 569d28_f32, y: 290d51_f32, w: 25d22_f32, h: 4d0_f32, color: "CDD6F4"_hex
+do gfx_render
+
+gfx_main as gfx_beamed_eighth_notes
+di
+  call gfx_close_after with ms: 6_250_u32
+do main
